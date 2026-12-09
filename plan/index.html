@@ -467,8 +467,9 @@ table.cal{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
      <div class="g2s">
       <div class="fld">Skjermretning<div class="seg" role="group" aria-label="Skjermretning"><button type="button" data-o="land"><span class="ic"></span>Landskap</button><button type="button" data-o="port"><span class="ic p"></span>Portrett</button></div></div>
       <label class="fld">Smartskalering<select id="wFit"><option value="smart">Smart (velger selv)</option><option value="fill">Fyll skjermen (beskjær kanter)</option><option value="fit">Vis hele (uskarp bakgrunn)</option></select></label>
+      <label class="fld">Oppløsning<select id="wRes"><option value="4k">4K (som TV-ene)</option><option value="auto">Opptil 8K</option><option value="1080">Full HD (1080p)</option></select></label>
      </div>
-     <label class="drop" id="drop" tabindex="0"><strong>Last opp POS, bilder eller video</strong>Dra filer hit eller klikk · JPG, PNG, WebP, PDF, MP4. Store filer skaleres automatisk til skjermen.
+     <label class="drop" id="drop" tabindex="0"><strong>Last opp POS, bilder eller video</strong>Dra filer hit eller klikk · JPG, PNG, WebP, PDF, MP4. Store bilder beholder full oppløsning og vises i 4K når de har nok piksler.
       <input id="file" type="file" accept="image/*,video/*,application/pdf" multiple hidden></label>
      <ul class="wm" id="wm"></ul>
     </div>
@@ -593,31 +594,45 @@ function applyOri(anim){$('tvSetW').classList.toggle('port',ori()==='port');docu
  document.querySelectorAll('[data-o]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.o===ori()));lastMain='';lastW=''}
 
 /* ---------- smartskalering ---------- */
-function modeFor(md){const [W,H]=ori()==='port'?[1080,1920]:[1920,1080];let mode=wz.fit;
- if(mode==='smart')mode=Math.abs(Math.log((md.iw/md.ih)/(W/H)))<Math.log(1.18)?'fill':'fit';return [mode,W,H]}
+/* Oppløsning: høyeste trinn bildet dekker uten mer enn 10 % oppskalering. Video maks 4K. */
+const TIERS=[[7680,4320,'8K'],[3840,2160,'4K'],[1920,1080,'Full HD']],RES_CAP={auto:0,'4k':1,'1080':2};
+function tierFor(md,mode){const port=ori()==='port';let i0=Math.max(RES_CAP[wz.res]??0,md.kind==='vid'?1:0,md.minTier||0);i0=Math.min(i0,TIERS.length-1);
+ for(let i=i0;i<TIERS.length;i++){let [W,H,lab]=TIERS[i];if(port)[W,H]=[H,W];
+  const s=mode==='fill'?Math.max(W/md.iw,H/md.ih):Math.min(W/md.iw,H/md.ih);
+  if(s<=1.1||i===TIERS.length-1)return [W,H,lab,i]}}
+function modeFor(md){const r=ori()==='port'?9/16:16/9;let mode=wz.fit;
+ if(mode==='smart')mode=Math.abs(Math.log((md.iw/md.ih)/r))<Math.log(1.18)?'fill':'fit';return [mode,...tierFor(md,mode)]}
 function scale(md){
- const [mode,W,H]=modeFor(md),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.imageSmoothingQuality='high';
+ const [mode,W,H,lab,ti]=modeFor(md),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+ if(!x){md.minTier=ti+1;return scale(md)}x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
  const iw=md.iw,ih=md.ih,s=Math.max(W/iw,H/ih);
  if(mode==='fill')x.drawImage(md.src,(W-iw*s)/2,(H-ih*s)/2,iw*s,ih*s);
  else{const t=document.createElement('canvas'),tw=48,th=Math.round(48*H/W);t.width=tw;t.height=th;const tx=t.getContext('2d'),ts=Math.max(tw/iw,th/ih);
   tx.drawImage(md.src,(tw-iw*ts)/2,(th-ih*ts)/2,iw*ts,ih*ts);x.drawImage(t,0,0,W,H);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(0,0,W,H);
   const s2=Math.min(W/iw,H/ih);x.drawImage(md.src,(W-iw*s2)/2,(H-ih*s2)/2,iw*s2,ih*s2)}
  md.smart=analyze(c,W,H);
- return new Promise(r=>c.toBlob(b=>{md.url=URL.createObjectURL(b);md.out=b.size;md.mode=mode;md.W=W;md.H=H;r()},'image/jpeg',.88));
+ const enc=(t,q)=>new Promise(r=>c.toBlob(r,t,q));
+ return (async()=>{
+  /* PNG og PDF blir tapsfri PNG (skarp tekst); foto blir JPEG 95 %. Over 25 MB faller PNG tilbake til JPEG 95 %. */
+  let b=md.png?await enc('image/png'):null,fmt='PNG';
+  if(!b||b.size>25e6){b=await enc('image/jpeg',.95);fmt='JPEG 95 %'}
+  if(!b){if(ti<TIERS.length-1){md.minTier=ti+1;return scale(md)}throw new Error('canvas')}
+  md.url=URL.createObjectURL(b);md.out=b.size;md.mode=mode;md.W=W;md.H=H;md.lab=lab;md.fmt=fmt})();
 }
 function mInfo(md){
  if(md.kind==='html')return 'Eksempelplakat';
- const [mode,W,H]=modeFor(md),mt=mode==='fill'?'fyller skjermen':'vist hel, uskarp bakgrunn';
- const low=md.iw<W*.75&&md.ih<H*.75?' <span class="warn">· lav oppløsning, kan bli uskarp</span>':'';
- if(md.kind==='vid')return esc('Video '+md.iw+'×'+md.ih+', '+kb(md.size)+' → '+W+'×'+H+' H.264 på serveren · '+mt)+low;
- return esc((md.pdf?'PDF-side, ':'')+md.iw+'×'+md.ih+', '+kb(md.size)+' → '+W+'×'+H+', '+kb(md.out)+' · '+mt)+low}
+ let [mode,W,H,lab]=modeFor(md);if(md.kind==='img'&&md.W){mode=md.mode;W=md.W;H=md.H;lab=md.lab}
+ const mt=mode==='fill'?'fyller skjermen':'vist hel, uskarp bakgrunn',[bw,bh]=ori()==='port'?[1080,1920]:[1920,1080];
+ const low=md.iw<bw*.75&&md.ih<bh*.75?' <span class="warn">· lav oppløsning, kan bli uskarp</span>':'';
+ if(md.kind==='vid')return esc('Video '+md.iw+'×'+md.ih+', '+kb(md.size)+' → '+lab+' '+W+'×'+H+' H.264 på serveren · '+mt)+low;
+ return esc((md.pdf?'PDF-side, ':'')+md.iw+'×'+md.ih+', '+kb(md.size)+' → '+lab+' '+W+'×'+H+', '+md.fmt+' '+kb(md.out)+' · '+mt)+low}
 let pdfLib=null;
 function loadScript(u){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
 async function pdfPages(f){
  const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
  if(!pdfLib){await loadScript(base+'pdf.worker.min.js');await loadScript(base+'pdf.min.js');pdfLib=window.pdfjsLib;pdfLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js'}
  const doc=await pdfLib.getDocument({data:await f.arrayBuffer()}).promise,out=[];
- for(let i=1;i<=Math.min(doc.numPages,10);i++){const pg=await doc.getPage(i),v0=pg.getViewport({scale:1}),v=pg.getViewport({scale:2200/Math.max(v0.width,v0.height)});
+ for(let i=1;i<=Math.min(doc.numPages,10);i++){const pg=await doc.getPage(i),v0=pg.getViewport({scale:1}),v=pg.getViewport({scale:3840/Math.max(v0.width,v0.height)});
   const c=document.createElement('canvas');c.width=Math.round(v.width);c.height=Math.round(v.height);await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;out.push(c)}
  return out}
 async function addFiles(files){
@@ -625,11 +640,11 @@ async function addFiles(files){
  for(const f of [...files]){
   const name=f.name.replace(/\.[^.]+$/,'');
   try{
-   if(f.type.startsWith('image/')){const im=new Image();im.src=URL.createObjectURL(f);await im.decode();const md={kind:'img',name,src:im,iw:im.naturalWidth,ih:im.naturalHeight,size:f.size,...sch(0,1440)};await scale(md);wz.media.push(md)}
+   if(f.type.startsWith('image/')){const im=new Image();im.src=URL.createObjectURL(f);await im.decode();const md={kind:'img',name,src:im,png:f.type==='image/png',iw:im.naturalWidth,ih:im.naturalHeight,size:f.size,...sch(0,1440)};await scale(md);wz.media.push(md)}
    else if(f.type.startsWith('video/')){const url=URL.createObjectURL(f),v=document.createElement('video');v.preload='metadata';v.src=url;
     await new Promise((ok,no)=>{v.onloadedmetadata=ok;v.onerror=no});const md={kind:'vid',name,url,iw:v.videoWidth,ih:v.videoHeight,size:f.size,...sch(0,1440)};md.mode=modeFor(md)[0];md.smart={pos:'bottom',fg:'#ffffff',bg:'#000000',busy:.1,why:'video, standard nederst'};wz.media.push(md)}
    else if(f.type==='application/pdf'){$('wErr').textContent='Leser PDF …';const pages=await pdfPages(f);
-    for(const [i,c] of pages.entries()){const md={kind:'img',pdf:true,name:name+(pages.length>1?' s. '+(i+1):''),src:c,iw:c.width,ih:c.height,size:f.size,...sch(0,1440)};await scale(md);wz.media.push(md)}$('wErr').textContent=''}
+    for(const [i,c] of pages.entries()){const md={kind:'img',pdf:true,png:true,name:name+(pages.length>1?' s. '+(i+1):''),src:c,iw:c.width,ih:c.height,size:f.size,...sch(0,1440)};await scale(md);wz.media.push(md)}$('wErr').textContent=''}
    else $('wErr').textContent=f.name+': filtypen støttes ikke.';
   }catch(e){$('wErr').textContent='Kunne ikke lese '+f.name+'.'}
  }
@@ -681,9 +696,9 @@ function txtEv(){const t=wz.txt;t.on=$('cOn').checked;t.v=$('cV').value;t.pos=$(
 let wz=null,calM=null,hov=null;
 function openWiz(ix){
  const c=ix>=0?camps[ix]:null;
- wz=c?{edit:ix,n:c.n,fit:c.fit||'smart',media:c.media.map(m=>({...m,days:m.days.slice()})),a:midOf(c.s),b:midOf(c.e-1),st:tStr(((c.s%DAY)+DAY)%DAY),et:tStr(c.e-minOf(midOf(c.e-1),'00:00')),step:1,sel:0,txt:{...defTxt(),...(c.txt||{})}}
-   :{edit:-1,n:'',fit:'smart',media:[],a:null,b:null,st:'08:00',et:'18:00',step:1,sel:0,txt:defTxt()};
- $('wzT').textContent=c?'Rediger kampanje':'Ny kampanje';$('wName').value=wz.n;$('wFit').value=wz.fit;$('wSt').value=wz.st;$('wEt').value=wz.et;
+ wz=c?{edit:ix,n:c.n,fit:c.fit||'smart',res:c.res||'4k',media:c.media.map(m=>({...m,days:m.days.slice()})),a:midOf(c.s),b:midOf(c.e-1),st:tStr(((c.s%DAY)+DAY)%DAY),et:tStr(c.e-minOf(midOf(c.e-1),'00:00')),step:1,sel:0,txt:{...defTxt(),...(c.txt||{})}}
+   :{edit:-1,n:'',fit:'smart',res:'4k',media:[],a:null,b:null,st:'08:00',et:'18:00',step:1,sel:0,txt:defTxt()};
+ $('wzT').textContent=c?'Rediger kampanje':'Ny kampanje';$('wName').value=wz.n;$('wFit').value=wz.fit;$('wRes').value=wz.res;$('wSt').value=wz.st;$('wEt').value=wz.et;
  calM=new Date(wz.a??TODAY);calM.setDate(1);$('wErr').textContent='';
  $('wiz').hidden=false;document.body.style.overflow='hidden';applyOri(false);step(1);renderMedia();renderW();$('wName').focus();
 }
@@ -708,7 +723,7 @@ function renderW(){
  if(!md)h='<div class="ph">Last opp en fil, så ser du her nøyaktig hvordan den blir ute i gangen.</div>';
  else h=mediaHtml(md,null,'');
  if(md)h+=ctxt(wz.txt,md)+ovl({txt:wz.txt});else h+=ovl();if(h!==lastW){$('tvws').innerHTML=h;lastW=h}
- const [W,H]=ori()==='port'?[1080,1920]:[1920,1080];
+ const [W,H]=!md||md.kind==='html'?(ori()==='port'?[1080,1920]:[1920,1080]):md.kind==='img'&&md.W?[md.W,md.H]:modeFor(md).slice(1,3);
  $('wInfo').textContent=(md&&wz.txt.on&&wz.txt.v.trim()&&wz.txt.pos==='auto'?'Smart plassering: '+PN[sm(md).pos]+' ('+sm(md).why+'). ':'')+(md?'Fil '+(wz.sel+1)+' av '+wz.media.length+' · ':'')+(ori()==='port'?'Portrett ':'Landskap ')+W+'×'+H+'. Klikk på en fil i lista for å forhåndsvise den.';
 }
 function rangeTxt(){
@@ -740,7 +755,7 @@ function create(){
  const bad=wz.media.find(m=>!m.days.length||m.from>=m.to);if(bad){$('wErr').textContent='«'+bad.name+'» trenger minst én dag og et gyldig tidsrom.';return}
  const s=minOf(wz.a,wz.st),e=wz.et==='23:59'?minOf(wz.b,'00:00')+DAY:minOf(wz.b,wz.et);
  if(e<=s){$('wErr').textContent='Sluttid må være etter starttid.';return}
- const c={n:wz.n||'Kampanje uke '+isoW(wz.a),s,e,fit:wz.fit,ori:ori(),media:wz.media,txt:{...wz.txt}};
+ const c={n:wz.n||'Kampanje uke '+isoW(wz.a),s,e,fit:wz.fit,res:wz.res,ori:ori(),media:wz.media,txt:{...wz.txt}};
  if(wz.edit>=0)Object.assign(camps[wz.edit],c);else camps.push({...c,bc:PAL[camps.length%PAL.length]});
  wk=Math.floor(s/WEEK);$('sl').value=Math.min(WEEK-15,Math.round((s-wk*WEEK)/15)*15);rot=0;closeWiz();all();
 }
@@ -768,7 +783,9 @@ $('wBack').addEventListener('click',()=>step(wz.step-1));
 $('wNext').addEventListener('click',()=>wz.step<4?step(wz.step+1):create());
 document.querySelectorAll('[data-o]').forEach(b=>b.addEventListener('click',()=>setOri(b.dataset.o)));
 $('wName').addEventListener('input',e=>wz.n=e.target.value);
-$('wFit').addEventListener('change',e=>{wz.fit=e.target.value;Promise.all(wz.media.filter(x=>x.kind==='img').map(scale)).then(()=>{wz.media.forEach(m=>{if(m.kind==='vid')m.mode=modeFor(m)[0]});renderMedia();renderW()})});
+function rescaleAll(){wz.media.forEach(m=>delete m.minTier);Promise.all(wz.media.filter(x=>x.kind==='img').map(scale)).then(()=>{wz.media.forEach(m=>{if(m.kind==='vid')m.mode=modeFor(m)[0]});renderMedia();renderW()})}
+$('wFit').addEventListener('change',e=>{wz.fit=e.target.value;rescaleAll()});
+$('wRes').addEventListener('change',e=>{wz.res=e.target.value;rescaleAll()});
 const dz=$('drop');
 ['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('hot')}));
 ['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('hot')}));
