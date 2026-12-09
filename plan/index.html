@@ -467,9 +467,9 @@ table.cal{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
      <div class="g2s">
       <div class="fld">Skjermretning<div class="seg" role="group" aria-label="Skjermretning"><button type="button" data-o="land"><span class="ic"></span>Landskap</button><button type="button" data-o="port"><span class="ic p"></span>Portrett</button></div></div>
       <label class="fld">Smartskalering<select id="wFit"><option value="smart">Smart (velger selv)</option><option value="fill">Fyll skjermen (beskjær kanter)</option><option value="fit">Vis hele (uskarp bakgrunn)</option></select></label>
-      <label class="fld">Oppløsning<select id="wRes"><option value="auto">Auto: så høy som bildet tåler (opptil 8K)</option><option value="4k">Maks 4K</option><option value="1080">Full HD (1080p)</option></select></label>
+      <label class="fld">Oppløsning<select id="wRes"><option value="4k">4K (som TV-ene)</option><option value="auto">Opptil 8K</option><option value="1080">Full HD (1080p)</option></select></label>
      </div>
-     <label class="drop" id="drop" tabindex="0"><strong>Last opp POS, bilder eller video</strong>Dra filer hit eller klikk · JPG, PNG, WebP, PDF, MP4. Store bilder beholder full oppløsning og vises i 4K eller 8K når de har nok piksler.
+     <label class="drop" id="drop" tabindex="0"><strong>Last opp POS, bilder eller video</strong>Dra filer hit eller klikk · JPG, PNG, WebP, PDF, MP4. Store bilder beholder full oppløsning og vises i 4K når de har nok piksler.
       <input id="file" type="file" accept="image/*,video/*,application/pdf" multiple hidden></label>
      <ul class="wm" id="wm"></ul>
     </div>
@@ -696,8 +696,8 @@ function txtEv(){const t=wz.txt;t.on=$('cOn').checked;t.v=$('cV').value;t.pos=$(
 let wz=null,calM=null,hov=null;
 function openWiz(ix){
  const c=ix>=0?camps[ix]:null;
- wz=c?{edit:ix,n:c.n,fit:c.fit||'smart',res:c.res||'auto',media:c.media.map(m=>({...m,days:m.days.slice()})),a:midOf(c.s),b:midOf(c.e-1),st:tStr(((c.s%DAY)+DAY)%DAY),et:tStr(c.e-minOf(midOf(c.e-1),'00:00')),step:1,sel:0,txt:{...defTxt(),...(c.txt||{})}}
-   :{edit:-1,n:'',fit:'smart',res:'auto',media:[],a:null,b:null,st:'08:00',et:'18:00',step:1,sel:0,txt:defTxt()};
+ wz=c?{edit:ix,n:c.n,fit:c.fit||'smart',res:c.res||'4k',media:c.media.map(m=>({...m,days:m.days.slice()})),a:midOf(c.s),b:midOf(c.e-1),st:tStr(((c.s%DAY)+DAY)%DAY),et:tStr(c.e-minOf(midOf(c.e-1),'00:00')),step:1,sel:0,txt:{...defTxt(),...(c.txt||{})}}
+   :{edit:-1,n:'',fit:'smart',res:'4k',media:[],a:null,b:null,st:'08:00',et:'18:00',step:1,sel:0,txt:defTxt()};
  $('wzT').textContent=c?'Rediger kampanje':'Ny kampanje';$('wName').value=wz.n;$('wFit').value=wz.fit;$('wRes').value=wz.res;$('wSt').value=wz.st;$('wEt').value=wz.et;
  calM=new Date(wz.a??TODAY);calM.setDate(1);$('wErr').textContent='';
  $('wiz').hidden=false;document.body.style.overflow='hidden';applyOri(false);step(1);renderMedia();renderW();$('wName').focus();
